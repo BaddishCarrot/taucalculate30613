@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>자동차 휠 관성모멘트 동역학 시뮬레이션</title>
+    <!-- Chart.js 라이브러리 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* 기본 디자인 설정 (Modern UI) */
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg-color: #f1f5f9;
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --model-a: #ef4444; /* 빨강 */
+            --model-b: #10b981; /* 초록 */
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Pretendard', 'Malgun Gothic', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            overflow-x: hidden;
+        }
+
+        /* 헤더 및 햄버거 메뉴 */
+        header {
+            background-color: var(--card-bg);
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            position: sticky;
+            top: 0; z-index: 100;
+        }
+        h1 { font-size: 20px; font-weight: 700; color: var(--primary); }
+        .hamburger {
+            font-size: 28px;
+            cursor: pointer;
+            color: var(--text-main);
+            transition: 0.2s;
+            user-select: none;
+        }
+        .hamburger:hover { color: var(--primary); }
+
+        /* 메인 컨테이너 */
+        .container {
+            max-width: 1200px;
+            margin: 30px auto;
+            padding: 0 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* 컨트롤 패널 */
+        .controls-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 25px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-end;
+            gap: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+        }
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        label { font-size: 14px; font-weight: 600; color: var(--text-muted); }
+        input {
+            width: 120px; padding: 10px 15px;
+            border: 1px solid #cbd5e1; border-radius: 8px;
+            font-size: 16px; text-align: center;
+            transition: 0.2s;
+        }
+        input:focus { border-color: var(--primary); outline: none; }
+        
+        .btn-group { display: flex; gap: 10px; }
+        button {
+            padding: 12px 24px;
+            font-size: 15px; font-weight: 600;
+            border: none; border-radius: 8px;
+            cursor: pointer; transition: 0.3s;
+            color: white;
+        }
+        .btn-start { background-color: var(--primary); }
+        .btn-start:hover { background-color: var(--primary-hover); box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3); }
+        .btn-reset { background-color: #64748b; }
+        .btn-reset:hover { background-color: #475569; }
+
+        /* 시뮬레이션 영역 */
+        .simulation-area {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .wheel-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+            position: relative;
+        }
+        .wheel-title { font-size: 18px; font-weight: 700; margin-bottom: 5px; }
+        .wheel-desc { font-size: 13px; color: var(--text-muted); margin-bottom: 15px; }
+        canvas.wheel-canvas {
+            background: #f8fafc;
+            border-radius: 50%;
+            box-shadow: inset 0 2px 10px rgba(0,0,0,0.05);
+        }
+        .stats {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f1f5f9;
+            border-radius: 8px;
+            font-size: 15px; font-weight: 600;
+            line-height: 1.6;
+        }
+        .stats span { font-size: 18px; }
+        .text-model-a { color: var(--model-a); }
+        .text-model-b { color: var(--model-b); }
+
+        /* 그래프 영역 */
+        .chart-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 25px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+            height: 400px; /* 높이 증가로 가독성 향상 */
+        }
+
+        /* 사이드바 (오른쪽 슬라이드) */
+        .sidebar-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.4); z-index: 999;
+            opacity: 0; visibility: hidden; transition: 0.3s;
+        }
+        .sidebar {
+            position: fixed; top: 0; right: -450px;
+            width: 400px; height: 100%;
+            background: white; z-index: 1000;
+            box-shadow: -5px 0 25px rgba(0,0,0,0.1);
+            transition: right 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex; flex-direction: column;
+        }
+        .sidebar.open { right: 0; }
+        .sidebar-overlay.open { opacity: 1; visibility: visible; }
+        
+        .sidebar-header {
+            padding: 20px 25px;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .sidebar-header h2 { font-size: 18px; color: var(--primary); }
+        .close-btn { font-size: 24px; cursor: pointer; color: var(--text-muted); }
+        .close-btn:hover { color: var(--model-a); }
+
+        .sidebar-content {
+            padding: 25px;
+            overflow-y: auto;
+            flex: 1;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+        .sidebar-content h3 {
+            font-size: 16px; color: var(--text-main);
+            margin: 20px 0 10px 0; border-left: 4px solid var(--primary);
+            padding-left: 10px;
+        }
+        .formula-box {
+            background: #f8fafc; padding: 15px; border-radius: 8px;
+            border: 1px solid #e2e8f0; font-family: 'Courier New', monospace;
+            margin-bottom: 15px; font-size: 13px;
+        }
+        .author-info {
+            background: #1e293b; color: white;
+            padding: 15px 25px; text-align: center;
+            font-weight: 600; font-size: 15px;
+        }
+
+        /* 반응형 */
+        @media (max-width: 768px) {
+            .simulation-area { grid-template-columns: 1fr; }
+            .sidebar { width: 100%; right: -100%; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 헤더 -->
+    <header>
+        <h1>자동차 휠 관성모멘트 시뮬레이터</h1>
+        <div class="hamburger" id="hamburgerBtn">☰</div>
+    </header>
+
+    <!-- 사이드바 -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h2>탐구 정보 및 공식 유도</h2>
+            <div class="close-btn" id="closeBtn">✕</div>
+        </div>
+        <div class="sidebar-content">
+            <h3>1. 탐구 목적</h3>
+            <p>바퀴의 질량 분포에 따른 관성모멘트 차이가 구동축의 돌림힘(Torque) 효율과 초기 가속 성능에 미치는 영향을 동역학적으로 분석합니다.</p>
+
+            <h3>2. 동역학 공식 유도 과정</h3>
+            <p>바퀴가 미끄러짐 없이 구를 때(a = Rα), 회전 운동 방정식과 병진 운동 방정식은 다음과 같습니다.</p>
+            <div class="formula-box">
+                [회전] τ - f·R = I·α<br>
+                [병진] f = M·a = M·(R·α)
+            </div>
+            <p>마찰력 f를 회전 방정식에 대입하여 정리하면 최종 각가속도(α) 식이 도출됩니다.</p>
+            <div class="formula-box">
+                τ - (M·R·α)·R = I·α<br>
+                τ = (I + M·R²)·α<br><br>
+                <strong>∴ α = τ / (I + M·R²)</strong>
+            </div>
+
+            <h3>3. 모델별 관성모멘트 적용</h3>
+            <p><strong>모델 A (외곽 집중형):</strong> 질량이 테두리에 집중된 얇은 고리 형태 (I ≈ M·R²)<br>
+            ➔ α = τ / (M·R² + M·R²) = <strong>τ / 2MR²</strong></p>
+            <p><strong>모델 B (중심 집중형):</strong> 질량이 중심에 집중된 꽉 찬 원판 (I ≈ 0.5M·R²)<br>
+            ➔ α = τ / (0.5M·R² + M·R²) = <strong>τ / 1.5MR²</strong></p>
+            <p>수식에 의해 모델 B의 각가속도가 항상 더 큼을 알 수 있습니다.</p>
+
+            <h3>4. 시뮬레이션 제작 방식</h3>
+            <p>
+                - <strong>HTML5 Canvas:</strong> 휠의 시각적 렌더링 및 회전 애니메이션 구현<br>
+                - <strong>JavaScript 물리 엔진:</strong> 오일러 적분법(Euler Integration)을 사용하여 매 프레임(Δt)마다 각속도(ω)와 회전 각도(θ) 누적 연산<br>
+                - <strong>Chart.js:</strong> 연산된 시간에 따른 각속도 데이터를 동적 그래프로 시각화
+            </p>
+        </div>
+        <div class="author-info">
+            제작자: 고잔고등학교 30613 유주원
+        </div>
+    </div>
+
+    <!-- 메인 콘텐츠 -->
+    <div class="container">
+        <!-- 컨트롤 패널 -->
+        <div class="controls-card">
+            <div class="input-group">
+                <label for="torque">입력 토크 (τ, N·m)</label>
+                <input type="number" id="torque" value="100" step="10">
+            </div>
+            <div class="input-group">
+                <label for="mass">휠 총 질량 (M, kg)</label>
+                <input type="number" id="mass" value="10" step="1">
+            </div>
+            <div class="input-group">
+                <label for="radius">휠 반지름 (R, m)</label>
+                <input type="number" id="radius" value="0.3" step="0.1">
+            </div>
+            <div class="btn-group">
+                <button class="btn-start" id="startBtn">시뮬레이션 시작</button>
+                <button class="btn-reset" id="resetBtn">초기화</button>
+            </div>
+        </div>
+
+        <!-- 시뮬레이션 영역 -->
+        <div class="simulation-area">
+            <!-- 모델 A -->
+            <div class="wheel-card">
+                <div class="wheel-title">모델 A (외곽 집중형 휠)</div>
+                <div class="wheel-desc">관성모멘트(I)가 커서 가속이 느림</div>
+                <canvas id="canvasA" width="220" height="220" class="wheel-canvas"></canvas>
+                <div class="stats" id="statsA">
+                    각가속도 (α) : <span class="text-model-a">0.00</span> rad/s²<br>
+                    현재 각속도 (ω) : <span class="text-model-a">0.00</span> rad/s
+                </div>
+            </div>
+
+            <!-- 모델 B -->
+            <div class="wheel-card">
+                <div class="wheel-title">모델 B (중심 집중형 휠)</div>
+                <div class="wheel-desc">관성모멘트(I)가 작아 가속이 빠름</div>
+                <canvas id="canvasB" width="220" height="220" class="wheel-canvas"></canvas>
+                <div class="stats" id="statsB">
+                    각가속도 (α) : <span class="text-model-b">0.00</span> rad/s²<br>
+                    현재 각속도 (ω) : <span class="text-model-b">0.00</span> rad/s
+                </div>
+            </div>
+        </div>
+
+        <!-- 그래프 영역 -->
+        <div class="chart-card">
+            <canvas id="resultChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // 사이드바 제어 로직
+        const hamburgerBtn = document.getElementById('hamburgerBtn');
+        const closeBtn = document.getElementById('closeBtn');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebarOverlay');
+
+        function toggleSidebar() {
+            sidebar.classList.toggle('open');
+            sidebarOverlay.classList.toggle('open');
+        }
+        hamburgerBtn.addEventListener('click', toggleSidebar);
+        closeBtn.addEventListener('click', toggleSidebar);
+        sidebarOverlay.addEventListener('click', toggleSidebar);
+
+        // 시뮬레이션 물리 및 렌더링 로직
+        const canvasA = document.getElementById('canvasA'); const ctxA = canvasA.getContext('2d');
+        const canvasB = document.getElementById('canvasB'); const ctxB = canvasB.getContext('2d');
+        const statsA = document.getElementById('statsA'); const statsB = document.getElementById('statsB');
+        const btnStart = document.getElementById('startBtn'); const btnReset = document.getElementById('resetBtn');
+
+        let isRunning = false; let animationId;
+        let time = 0; const dt = 0.016; // 60FPS 기준
+        let thetaA = 0, omegaA = 0, alphaA = 0;
+        let thetaB = 0, omegaB = 0, alphaB = 0;
+        const visualRadius = 90;
+
+        // 차트 설정
+        let chart; let timeData = []; let omegaAData = []; let omegaBData = []; let frameCount = 0;
+
+        function initChart() {
+            const ctxChart = document.getElementById('resultChart').getContext('2d');
+            chart = new Chart(ctxChart, {
+                type: 'line',
+                data: {
+                    labels: timeData,
+                    datasets: [
+                        {
+                            label: '모델 A (외곽 집중) 각속도',
+                            data: omegaAData,
+                            borderColor: '#ef4444',
+                            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                            borderWidth: 3, pointRadius: 0, fill: true, tension: 0.1
+                        },
+                        {
+                            label: '모델 B (중심 집중) 각속도',
+                            data: omegaBData,
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            borderWidth: 3, pointRadius: 0, fill: true, tension: 0.1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { font: { size: 14, family: 'Pretendard' } } },
+                        tooltip: { titleFont: { size: 14 }, bodyFont: { size: 14 } }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: '시간 (초)', font: { size: 14, weight: 'bold' } }, grid: { color: '#f1f5f9' } },
+                        y: { title: { display: true, text: '각속도 ω (rad/s)', font: { size: 14, weight: 'bold' } }, grid: { color: '#f1f5f9' } }
+                    },
+                    animation: false
+                }
+            });
+        }
+
+        // 휠 그리기
+        function drawWheel(ctx, type, theta) {
+            ctx.clearRect(0, 0, 220, 220);
+            ctx.save();
+            ctx.translate(110, 110); // 캔버스 중심
+            ctx.rotate(theta);
+
+            // 공통 타이어
+            ctx.beginPath(); ctx.arc(0, 0, visualRadius, 0, Math.PI * 2);
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 6; ctx.stroke();
+
+            if (type === 'A') {
+                // 모델 A: 림이 무겁고 스포크가 얇음
+                ctx.beginPath(); ctx.arc(0, 0, visualRadius - 8, 0, Math.PI * 2);
+                ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 14; ctx.stroke();
+                // 십자 스포크
+                ctx.beginPath(); ctx.moveTo(-visualRadius, 0); ctx.lineTo(visualRadius, 0);
+                ctx.moveTo(0, -visualRadius); ctx.lineTo(0, visualRadius);
+                ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 3; ctx.stroke();
+            } else {
+                // 모델 B: 디스크 휠(중심이 무거움)
+                ctx.beginPath(); ctx.arc(0, 0, visualRadius - 4, 0, Math.PI * 2);
+                ctx.fillStyle = '#10b981'; ctx.fill();
+                // 중심 허브
+                ctx.beginPath(); ctx.arc(0, 0, 35, 0, Math.PI * 2);
+                ctx.fillStyle = '#059669'; ctx.fill();
+                // 십자 마커
+                ctx.beginPath(); ctx.moveTo(-visualRadius, 0); ctx.lineTo(visualRadius, 0);
+                ctx.moveTo(0, -visualRadius); ctx.lineTo(0, visualRadius);
+                ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function initWheels() { drawWheel(ctxA, 'A', 0); drawWheel(ctxB, 'B', 0); }
+
+        function update() {
+            if (!isRunning) return;
+
+            time += dt;
+            omegaA += alphaA * dt; thetaA += omegaA * dt;
+            omegaB += alphaB * dt; thetaB += omegaB * dt;
+
+            drawWheel(ctxA, 'A', thetaA); drawWheel(ctxB, 'B', thetaB);
+
+            statsA.innerHTML = `각가속도 (α) : <span class="text-model-a">${alphaA.toFixed(2)}</span> rad/s²<br>현재 각속도 (ω) : <span class="text-model-a">${omegaA.toFixed(2)}</span> rad/s`;
+            statsB.innerHTML = `각가속도 (α) : <span class="text-model-b">${alphaB.toFixed(2)}</span> rad/s²<br>현재 각속도 (ω) : <span class="text-model-b">${omegaB.toFixed(2)}</span> rad/s`;
+
+            frameCount++;
+            if (frameCount % 6 === 0) { // 0.1초 단위 기록
+                timeData.push(time.toFixed(1));
+                omegaAData.push(omegaA.toFixed(2));
+                omegaBData.push(omegaB.toFixed(2));
+                chart.update();
+            }
+
+            if (time > 10) { isRunning = false; btnStart.textContent = "시뮬레이션 시작"; return; }
+            animationId = requestAnimationFrame(update);
+        }
+
+        btnStart.addEventListener('click', () => {
+            if (isRunning) {
+                isRunning = false; btnStart.textContent = "계속하기"; cancelAnimationFrame(animationId);
+            } else {
+                const T = parseFloat(document.getElementById('torque').value);
+                const M = parseFloat(document.getElementById('mass').value);
+                const R = parseFloat(document.getElementById('radius').value);
+
+                alphaA = T / (2 * M * Math.pow(R, 2));
+                alphaB = T / (1.5 * M * Math.pow(R, 2));
+
+                isRunning = true; btnStart.textContent = "일시 정지"; update();
+            }
+        });
+
+        btnReset.addEventListener('click', () => {
+            isRunning = false; cancelAnimationFrame(animationId);
+            time = 0; frameCount = 0;
+            thetaA = 0; omegaA = 0; alphaA = 0;
+            thetaB = 0; omegaB = 0; alphaB = 0;
+            
+            timeData.length = 0; omegaAData.length = 0; omegaBData.length = 0; chart.update();
+
+            statsA.innerHTML = `각가속도 (α) : <span class="text-model-a">0.00</span> rad/s²<br>현재 각속도 (ω) : <span class="text-model-a">0.00</span> rad/s`;
+            statsB.innerHTML = `각가속도 (α) : <span class="text-model-b">0.00</span> rad/s²<br>현재 각속도 (ω) : <span class="text-model-b">0.00</span> rad/s`;
+            btnStart.textContent = "시뮬레이션 시작";
+            initWheels();
+        });
+
+        initChart(); initWheels();
+    </script>
+</body>
+</html>
